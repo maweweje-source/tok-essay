@@ -385,6 +385,10 @@ ul.cross li::before{content:"✗ ";color:var(--o);font-weight:700}
 .mist div{background:var(--card);border-radius:14px;padding:14px;border:1.5px solid var(--line)}
 .mist b{display:block;color:var(--o);font-family:"Space Grotesk"}
 #draft{min-height:220px}
+.dropz{display:flex;gap:14px;align-items:center;border:2.5px dashed var(--line);border-radius:16px;padding:16px;margin:12px 0 4px;cursor:pointer;background:var(--card);font-weight:400}
+.dropz:hover,.dropz.over{border-color:var(--o);background:light-dark(#fdf1ea,#2a201c)}
+.dropz svg{flex:none;color:var(--o)}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .res{display:grid;gap:10px;margin-top:16px}
 .sig{display:grid;grid-template-columns:60px minmax(0,1fr);gap:12px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px}
 .sig .pn{font:700 18px "Space Grotesk"}
@@ -421,7 +425,10 @@ ul.cross li::before{content:"✗ ";color:var(--o);font-weight:700}
    <div>
     <h3>Draft scanner</h3>
     <p class="small">It looks for signals in your writing: word count, the exact title, names and dates, “this shows” style analysis, counter-arguments and links to the title. It does not mark your essay and nothing leaves your browser.</p>
-    <textarea id="draft" data-k="draft" placeholder="Paste your whole draft here, cover page included. Put your references under a heading called Bibliography or References."></textarea>
+    <label class="dropz" id="dropz" for="dfile"><svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 26V8m0 0l-7 7m7-7l7 7M8 26v6h24v-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>Drop your essay here</b> or tap to choose a file<br><span class="small">Word (.docx) or text (.txt). From Google Docs: File → Download → Microsoft Word.</span></span></label>
+    <input type="file" id="dfile" accept=".docx,.txt" class="vh">
+    <div class="small" id="dmsg" aria-live="polite" style="margin:6px 0"></div>
+    <textarea id="draft" data-k="draft" placeholder="…or paste your whole draft here, cover page included. Put your references under a heading called Bibliography or References."></textarea>
     <div style="margin-top:10px"><button class="go" id="scan">Scan my draft</button></div>
    </div>
    <div id="scanOut"><div class="card"><h3>What the scan shows</h3><p class="small">A summary of your word count and title, then one strip per paragraph with the signals it found. Grey, dashed paragraphs come after word 1,600 and will not be read.</p></div></div>
@@ -505,6 +512,18 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)S=Object.assign(S
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const wc=t=>(t||'').trim().split(/\s+/).filter(Boolean).length;
 
+/* =====================================================================
+   EDIT HERE. Everything students read in the lists below lives in these
+   blocks. Change the words between the quote marks and keep the commas.
+   TITLES  – the six prescribed titles, their AOK rules and key words
+   BANDS   – the IB mark bands
+   LAYERS  – the six paragraph layers and their sentence starters
+   AOKX    – example leads for each area of knowledge
+   PLAN    – the planning sheet boxes
+   CHECK   – the final checklist
+   LIB     – the library links (title, web address, description, icon)
+   Headings and paragraphs elsewhere are plain HTML further up the file.
+   ===================================================================== */
 /* ---------- data ---------- */
 const STN=[['s1','Rules'],['s2','Marking'],['s3','Titles'],['s4','Unpack'],['s5','Plan'],['s6','Body'],['s7','Conclusion'],['s8','Final check']];
 const MAPXY=[[60,340],[240,290],[380,290],[260,220],[170,160],[360,150],[470,110],[520,32]];
@@ -753,6 +772,45 @@ function scan(){
   return `<div class="sig ${cut?'cut':''}"><span class="pn">P${i+1}<small>${role} · ${n} w</small></span><div><div class="pills">${pills.map(([ok,l])=>`<span class="${ok?'ok':'no'}">${ok?'✓':'?'} ${l}</span>`).join('')}${n>380&&!first&&!last?'<span class="no">Long: over 380 words</span>':''}</div>${cut?'<div class="small" style="margin-top:6px">After word 1,600: the examiner will not read this.</div>':tip?`<div class="small" style="margin-top:6px">${tip}</div>`:''}</div></div>`}).join('')+'<p class="small">The scan only spots signals. A “?” means look again, not that it is wrong.</p>';
 }
 $('scan').addEventListener('click',scan);
+/* Built-in .docx reader: finds word/document.xml in the zip and pulls out paragraph text. No outside library needed. */
+async function docxText(buf){
+ const v=new DataView(buf),u8=new Uint8Array(buf);
+ let e=-1;for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--)if(v.getUint32(i,true)===0x06054b50){e=i;break}
+ if(e<0)throw new Error('That file does not look like a Word document.');
+ let p=v.getUint32(e+16,true);const n=v.getUint16(e+10,true);
+ for(let k=0;k<n;k++){
+  const meth=v.getUint16(p+10,true),csz=v.getUint32(p+20,true),fl=v.getUint16(p+28,true),xl=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),off=v.getUint32(p+42,true);
+  const name=new TextDecoder().decode(u8.subarray(p+46,p+46+fl));
+  if(name==='word/document.xml'){
+   const start=off+30+v.getUint16(off+26,true)+v.getUint16(off+28,true);
+   let data=u8.subarray(start,start+csz);
+   if(meth===8){if(!window.DecompressionStream)throw new Error('This browser cannot open Word files. Paste the text instead.');data=new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}
+   const xml=new DOMParser().parseFromString(new TextDecoder().decode(data),'application/xml');
+   const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+   return [...xml.getElementsByTagNameNS(W,'p')].map(par=>{let t='';par.querySelectorAll('*').forEach(x=>{if(x.namespaceURI!==W)return;if(x.localName==='t')t+=x.textContent;else if(x.localName==='tab')t+=' ';else if(x.localName==='br')t+='\n'});return t}).join('\n\n');
+  }
+  p+=46+fl+xl+cl;
+ }
+ throw new Error('No text found in that Word file.');
+}
+async function readEssay(f){
+ if(!f)return;
+ $('dmsg').textContent=`Reading ${f.name}…`;
+ try{
+  let t;
+  if(/\.docx$/i.test(f.name))t=await docxText(await f.arrayBuffer());
+  else if(/\.(txt|md)$/i.test(f.name)||f.type.startsWith('text/'))t=await f.text();
+  else throw new Error('Use a Word (.docx) or text (.txt) file. For a PDF or Google Doc, download it as Word first, or paste the text.');
+  $('draft').value=t.replace(/\n{3,}/g,'\n\n').trim();
+  $('draft').dispatchEvent(new Event('input',{bubbles:true}));
+  $('dmsg').textContent=`Loaded ${f.name} and scanned it below.`;scan();
+ }catch(e){$('dmsg').textContent=e.message}
+}
+$('dfile').addEventListener('change',e=>{readEssay(e.target.files[0]);e.target.value=''});
+['dragenter','dragover'].forEach(x=>$('dropz').addEventListener(x,e=>{e.preventDefault();$('dropz').classList.add('over')}));
+['dragleave','drop'].forEach(x=>$('dropz').addEventListener(x,e=>{e.preventDefault();$('dropz').classList.remove('over')}));
+$('dropz').addEventListener('drop',e=>readEssay(e.dataTransfer.files[0]));
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{if(!e.target.closest('#dropz'))e.preventDefault()});
 
 /* ---------- export ---------- */
 const val=k=>(S.f[k]||'').trim();
